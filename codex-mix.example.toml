@@ -1,0 +1,30 @@
+# Replace WINDOWS_USER and check the installation paths before merging these sections.
+[mcp_servers.fender_studio]
+command = 'node'
+args = ['D:\A_Mixtool\CodexMix\studio\src\cli.js']
+cwd = 'D:\A_Mixtool\CodexMix\studio'
+startup_timeout_sec = 45
+tool_timeout_sec = 720
+disabled_tools = ["live_eval"]
+
+[mcp_servers.fender_studio.env]
+STUDIO_ONE_MCP_HOME = 'D:\A_Mixtool\CodexMix\studio\runtime'
+STUDIO_ONE_PROFILE = 'C:\Users\WINDOWS_USER\AppData\Roaming\Fender\Studio Pro 8'
+STUDIO_ONE_APP = 'D:/A_Mixtool/Studio Pro 8'
+STUDIO_ONE_SONGS = 'D:/Documents/Studio Pro/Songs;D:/A_Mixtool/ProgramFiles/Songs'
+STUDIO_ONE_PRESETS = 'D:/Documents/Studio Pro/Presets;D:/A_Mixtool/ProgramFiles/Presets;D:/A_Mixtool/Studio Pro 8/Presets'
+STUDIO_ONE_REMOTE_MAP = 'D:\A_Mixtool\CodexMix\studio\runtime\factory-aliases.surfacedata'
+MPLCONFIGDIR = 'D:\A_Mixtool\CodexMix\studio\runtime\mpl'
+MPLBACKEND = 'Agg'
+PYTHONUTF8 = '1'
+PYTHONIOENCODING = 'utf-8'
+
+[mcp_servers.mix_rack]
+command = 'node'
+args = ['D:\A_Mixtool\CodexMix\rack-mcp\server.mjs']
+cwd = 'D:\A_Mixtool\CodexMix\rack-mcp'
+startup_timeout_sec = 45
+tool_timeout_sec = 120
+
+[mcp_servers.mix_rack.env]
+LOCALAPPDATA = 'C:\Users\WINDOWS_USER\AppData\Local'

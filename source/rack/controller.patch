@@ -1,0 +1,24 @@
+diff --git a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h
+index d903026..e33635d 100644
+--- a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h
++++ b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h
+@@ -2232,6 +2232,7 @@ public:
+           AudioPluginExtensions::VST3Client* getVST3Client()       override { return this; }
+     const AudioPluginExtensions::VST3Client* getVST3Client() const override { return this; }
+ 
++    void* rackEditController() const noexcept override { return editController.get(); }
+     Steinberg::Vst::IComponent* getIComponentPtr() const noexcept override
+     {
+         return holder->component.get();
+diff --git a/modules/juce_audio_processors_headless/utilities/juce_AudioPluginExtensions.h b/modules/juce_audio_processors_headless/utilities/juce_AudioPluginExtensions.h
+index 7da7c94..1242b74 100644
+--- a/modules/juce_audio_processors_headless/utilities/juce_AudioPluginExtensions.h
++++ b/modules/juce_audio_processors_headless/utilities/juce_AudioPluginExtensions.h
+@@ -88,6 +88,7 @@ struct AudioPluginExtensions
+     {
+         virtual ~VST3Client() = default;
+         virtual Steinberg::Vst::IComponent* getIComponentPtr() const noexcept = 0;
++        virtual void* rackEditController() const noexcept { return nullptr; }
+         virtual MemoryBlock getPreset() const = 0;
+         virtual bool setPreset (const MemoryBlock&) = 0;
+     };
