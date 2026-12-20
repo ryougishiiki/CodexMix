@@ -55,10 +55,16 @@ test('device script loads midiprotocol.js before controlsurfacedevice.js (SysexB
   assert.doesNotMatch(src, /\bHost\./, 'device scripts have no Host object');
 });
 
-test('no host APIs that are missing or crash on Studio One 5', () => {
+test('no unguarded calls to unavailable host APIs or unsafe idle tasks on Studio One 5', () => {
   for (const f of ['BridgeCore.js', 'BridgeComponent.js', 'BridgeDevice.js']) {
     const code = read(f).replace(/\/\/.*$/gm, '');
-    assert.doesNotMatch(code, /Signals\.postMessage/, `${f}: postMessage does not exist on 5.5.2`);
+    // Studio Pro 8.0.3 needs a fallback when the surface timer stalls.
+    // Only allow the optional wake-up inside its own try/catch. The component
+    // tests exercise missing, throwing and working message dispatchers.
+    const unguarded = f === 'BridgeComponent.js'
+      ? code.replace(/try\s*\{\s*Host\.Signals\.postMessage\(this, \d+, "CodexMix\.Wake"\);\s*\}\s*catch\s*\(_\)\s*\{\s*\}/g, '')
+      : code;
+    assert.doesNotMatch(unguarded, /Signals\.postMessage/, `${f}: unguarded postMessage is unavailable on 5.5.2`);
     assert.doesNotMatch(code, /addIdleTask/, `${f}: addIdleTask crashed Studio One 5.5.2`);
     assert.doesNotMatch(code, /this\.model\b/, `${f}: the model is this.hostComponent.model`);
   }

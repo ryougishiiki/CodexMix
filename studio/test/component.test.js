@@ -40,6 +40,48 @@ test('a bridgeTick change answers the pending request and counts the midi clock'
   assert.equal(host.client.read('status.json').clocks.midi, 1);
 });
 
+test('MIDI polling survives missing or failed host messages', () => {
+  for (const signals of [undefined, {}, { postMessage() { throw new Error('unavailable'); } }]) {
+    const host = fakeHost();
+    host.Host.Signals = signals;
+    const { component, params } = loadComponent({ host, config: { mailbox: MAILBOX }, mixer: fakeMixer([]) });
+    host.client.write('request.json', { id: 'midi', op: 'ping' });
+    component.paramChanged(params[0]);
+    assert.equal(host.client.read('response.json').result.pong, true);
+    assert.equal(component.bridge.clocks.midi, 1);
+    component.onExit();
+  }
+});
+
+test('host messages poll when the timer stalls and stop scheduling after exit', () => {
+  const host = fakeHost();
+  const queue = [];
+  host.Host.Signals = { postMessage(target, delay, id) { queue.push({ target, delay, id }); } };
+  const { component } = loadComponent({ host, config: { mailbox: MAILBOX }, mixer: fakeMixer([]) });
+  const wake = (expectedDelay) => {
+    assert.equal(queue.length, 1);
+    const { target, delay, id } = queue.shift();
+    assert.equal(target, component);
+    assert.equal(delay, expectedDelay);
+    assert.equal(id, 'CodexMix.Wake');
+    target.notify(null, { id });
+  };
+  host.client.write('request.json', { id: 'fallback', op: 'ping' });
+  wake(180);
+  assert.equal(host.client.read('response.json').id, 'fallback');
+  assert.equal(component.bridge.clocks.message, 1);
+  component.onTick_bridgePoll();
+  assert.equal(component.bridge.clocks.timer, 1);
+  wake(100);
+  assert.equal(component.bridge.clocks.message, 1);
+  component.lastNativeTick = Date.now() - 1000;
+  wake(100);
+  assert.equal(component.bridge.clocks.message, 2);
+  component.onExit();
+  wake(100);
+  assert.equal(queue.length, 0);
+});
+
 test('other params go to the base class, not the bridge', () => {
   const { component, host } = setup();
   host.client.write('request.json', { id: 'x', op: 'ping' });
