@@ -12,7 +12,9 @@ import { z } from 'zod';
 import { readSong, summarizeSong } from './song.js';
 import { fileURLToPath } from 'node:url';
 import { listSongs, resolveSong, songFolder } from './library.js';
-import { bridgeStatus, call } from './bridge.js';
+import { bridgeStatus, call, withMailbox } from './bridge.js';
+import { saveSong } from './save.js';
+import { exportMixdown } from './export.js';
 import { midiPort, openEarly } from './midi.js';
 import { pluginParamNames } from './plugins.js';
 import { arranger, listMacros, runMacro } from './arranger.js';
@@ -373,10 +375,25 @@ server.tool(
 );
 
 server.tool(
+  'live_export_mixdown',
+  'Offline stereo WAV from the active saved Studio Pro 8 audio session on Windows. Uses a temporary document, includes main inserts and fader automation, restores the source, and verifies the WAV in Mixdown. Keep Studio Pro idle during the render. Requires a single stereo main, full audio extent from zero to End, local media and no post-fader effects.',
+  {
+    expected_file: z.string().min(1).describe('Exact active .song path from live_song.'),
+    name: z.string().min(1).describe('New WAV name only. Existing files are never overwritten.'),
+    save_first: z.boolean().optional().describe('Explicitly save pending source changes first. Default false.'),
+  },
+  guard(a => withMailbox(() => exportMixdown(call, a))),
+);
+
+server.tool(
   'live_save',
-  'Save the song open in Studio One (File/Save), or save it as a new version (File/Save New Version) to keep the old one.',
-  { new_version: z.boolean().optional() },
-  guard(({ new_version }) => call('save', { newVersion: !!new_version })),
+  'Save the active named song and verify the resulting .song archive. An already clean song returns unchanged. Use copy_name for an exclusive same-folder archive copy without changing the active song. Native new_version can prompt for a description.',
+  {
+    expected_file: z.string().min(1).optional().describe('Require this exact active song path.'),
+    new_version: z.boolean().optional(),
+    copy_name: z.string().min(1).optional().describe('Local .song snapshot filename, never overwritten.'),
+  },
+  guard(a => withMailbox(() => saveSong(call, a))),
 );
 
 server.tool(
@@ -629,7 +646,11 @@ server.tool(
     check_only: z.boolean().optional().describe('Report {enabled} without executing'),
     args: z.array(z.any()).optional().describe('Optional flat [key, value, key, value…] command arguments'),
   },
-  guard(({ check_only, ...a }) => call('command', { ...a, checkOnly: !!check_only })),
+  guard(({ check_only, ...a }) => {
+    if (!check_only && a.category === 'File' && a.name === 'Save') return withMailbox(() => saveSong(call));
+    const slow = !check_only && ['Export Mixdown', 'Update Mastering File', 'Mixdown Selection'].includes(a.name);
+    return call('command', { ...a, checkOnly: !!check_only }, slow ? { timeoutMs: 600000 } : {});
+  }),
 );
 
 server.tool(
@@ -652,7 +673,7 @@ server.tool(
 
 server.tool(
   'live_bounce',
-  "Bounce all events on one track in the running Studio One: inPlace renders them into a single new event (with plug-ins), toNewTrack renders them onto a new track of the same name and mutes the originals. No dialogs; one live_undo reverts the edit, but the rendered .wav stays in the song's Bounces folder. Returns wav: the path to that rendered file — pass it to audio_analyze. This is the driver-independent way to measure audio on Windows (an offline render, so it works even with an ASIO output), but it is one track's audio with its own inserts, not the full stereo mix. Exporting a mixdown or stems is not offered: those open dialogs (analyze a manual Export Mixdown WAV if you need the whole mix).",
+  "Bounce all events on one track in the running Studio One: inPlace renders them into a single new event (with plug-ins), toNewTrack renders them onto a new track of the same name and mutes the originals. No dialogs; one live_undo reverts the edit, but the rendered .wav stays in the song's Bounces folder. Returns wav: the path to that rendered file — pass it to audio_analyze. This is the driver-independent way to measure audio on Windows (an offline render, so it works even with an ASIO output), but it is one track's audio with its own inserts, not the full stereo mix. For a full stereo mix on Windows use live_export_mixdown.",
   { track: z.string(), mode: z.enum(['inPlace', 'toNewTrack']).optional() },
   guard((a) => bounce(call, a)),
 );

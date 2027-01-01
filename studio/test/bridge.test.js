@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { bridgeStatus, call } from '../src/bridge.js';
+import { bridgeStatus, call, withMailbox } from '../src/bridge.js';
 
 function fakeDevice(dir, handle) {
   let lastId = null;
@@ -39,6 +39,25 @@ test('status: not loaded, loaded, closed', () => {
   assert.equal(bridgeStatus(dir).loaded, true);
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ protocol: 1, closed: true }));
   assert.match(bridgeStatus(dir).reason, /closed/);
+});
+
+test('a reserved mailbox rejects other requests and retires a finished command', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 's1lock-'));
+  const stop = fakeDevice(dir, op => op);
+  const options = {dir, nudge:()=>{}};
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  try {
+    const transaction = withMailbox(async () => {
+      await blocked;
+      return call('save', {}, options);
+    },dir);
+    await assert.rejects(call('other', {}, options), /mailbox busy/);
+    release();
+    assert.equal(await transaction,'save');
+    assert.throws(()=>readFileSync(join(dir,'request.json')),/ENOENT/);
+    assert.equal(await call('next',{},options),'next');
+  } finally { release(); stop(); }
 });
 
 test('round trip, sequential requests, and device errors', async () => {

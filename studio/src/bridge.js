@@ -1,5 +1,6 @@
 // Client side of the file mailbox (see device/StudioOneMCP/BridgeComponent.js).
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mailboxDir } from './paths.js';
@@ -27,9 +28,32 @@ export function bridgeStatus(dir = mailboxDir) {
 
 let queue = Promise.resolve();
 
+// Reserve the single request slot across an entire save or render, including
+// time spent waiting for Studio Pro to open/close the temporary document.
+// Other stdio server instances must also respect the reservation.
+const owner = new AsyncLocalStorage();
+export async function withMailbox(task, dir = mailboxDir) {
+  const lock = join(dir, 'transaction.json');
+  if (owner.getStore() === lock) return task();
+  mkdirSync(dir,{recursive:true});
+  const token = randomUUID();
+  try {
+    writeFileSync(lock, JSON.stringify({pid:process.pid,token}), {flag:'wx'});
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    const other = readJson(lock);
+    throw new Error('Studio Pro mailbox busy (PID '+(other?.pid ?? 'unknown')+'). Wait for the active operation. If the owner exited, inspect Studio Pro before removing '+lock);
+  }
+  try {
+    return await owner.run(lock, task);
+  } finally {
+    if (readJson(lock)?.token === token) unlinkSync(lock);
+  }
+}
+
 // One request in flight at a time: the mailbox has a single slot.
 export function call(op, args = {}, { timeoutMs = 5000, dir = mailboxDir, nudge = midiNudge } = {}) {
-  const run = async () => {
+  const run = () => withMailbox(async () => {
     const status = bridgeStatus(dir);
     if (!status.loaded) throw new Error(`Studio One bridge not loaded: ${status.reason}`);
     mkdirSync(dir, { recursive: true });
@@ -37,6 +61,13 @@ export function call(op, args = {}, { timeoutMs = 5000, dir = mailboxDir, nudge 
     const tmp = join(dir, `request.${id}.tmp`);
     writeFileSync(tmp, JSON.stringify({ id, op, args }) + '\n');
     renameSync(tmp, join(dir, 'request.json'));
+    // A stale destructive request can replay on the next device initialization.
+    const retire = () => {
+      const file = join(dir,'request.json');
+      if (readJson(file)?.id === id) {
+        try { unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      }
+    };
     const deadline = Date.now() + timeoutMs;
     let lastNudge = 0;
     let nudgeError = null;
@@ -52,15 +83,17 @@ export function call(op, args = {}, { timeoutMs = 5000, dir = mailboxDir, nudge 
       await new Promise((r) => setTimeout(r, 20));
       const res = readJson(join(dir, 'response.json'));
       if (res && res.id === id) {
+        retire();
         if (!res.ok) throw new Error(`Studio One: ${res.error}`);
         return res.result;
       }
     }
+    retire();
     throw new Error(
-      `Studio One did not answer "${op}" within ${timeoutMs}ms. Is it running, with a song open and the MCP Bridge device added?` +
+      `Studio One did not answer "${op}" within ${timeoutMs}ms. Check for a dialog or a pending render before retrying. Is the MCP Bridge device loaded?` +
         (nudgeError ? ` (MIDI nudge unavailable — ${nudgeError.message} — relying on the device's surface timer.)` : ''),
     );
-  };
+  }, dir);
   const p = queue.then(run, run);
   queue = p.catch(() => {});
   return p;

@@ -80,3 +80,17 @@ node D:/A_Mixtool/CodexMix/rack-mcp/call.mjs rack_plugins '{"query":"WaveShell"}
 ```
 
 To disable the integration, set `enabled = false` in each of the two new Codex server sections, then open a fresh session. Studio Pro continues to load saved rack effects independently of Codex. Before removing the rack binary, render or migrate any song that needs it. Remove the MCP Bridge in Studio Pro's External Devices if the DAW service is no longer used. Retain the song and the original media.
+
+## Verified save and stereo export
+
+Use the active file path from `live_song`. Stop the transport and leave Studio Pro idle until the receipt arrives. Restart the MCP client connection to refresh the tool list after updating server code. The local one-shot SDK client also loads the current server immediately.
+
+```powershell
+node studio/cli-call.mjs live_save '{"expected_file":"D:/Sessions/Example/Example.song"}'
+node studio/cli-call.mjs live_export_mixdown '{"expected_file":"D:/Sessions/Example/Example.song","name":"Example approved"}'
+```
+
+- `live_save` waits for the host command, checks the archive and reports a stable file hash. A clean document returns `executed:false` and `state:"unchanged"`. An optional `copy_name` creates an exclusive sibling snapshot that shares the source media. A native `new_version` may require confirmation.
+- `live_export_mixdown` targets saved Windows Studio Pro 8 audio sessions with local media, unique names, one stereo output and events spanning zero to End. Automation lanes are supported. Clear solo, record arm, monitoring and write modes. Post-fader effects, instruments, alternative ranges, external hardware and complex output configurations require the regular interactive DAW export. Save explicitly or set `save_first:true` for pending edits.
+- The exporter moves the saved main inserts and fader automation to a stereo bus inside a unique temporary document. It verifies routing, insert lists, event selection and length, runs native Mixdown Selection, saves and closes the temporary document, verifies the source and publishes an exclusive WAV in its Mixdown folder. Studio Pro can copy media on save, so leave room for a full media copy and two WAVs. Renders with time-dependent plug-ins can differ between passes. Check the print against the native master when using a new configuration.
+- Allow at least 720 seconds for the MCP tool timeout. The client reserves the device mailbox during a save or export. A busy result requires waiting. If a process died, verify the owner PID, current document and pending dialogs before clearing a stale transaction.json. A timed-out operation can still be running. Inspect any retained workspace before repeating a command. Raw Export Mixdown and Update Mastering File commands still open native dialogs.
